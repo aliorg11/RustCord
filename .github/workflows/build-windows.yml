@@ -2,6 +2,9 @@ name: Build Windows
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -12,6 +15,19 @@ jobs:
         run: cargo build --release -p rustcord
       - name: netproxy tests
         run: cargo test -p netproxy
+      # The Actions artifact CDN drops mid-transfer on some networks; git
+      # reaches the same people fine, so the build lands in the repo instead.
+      - name: Save build to the repo
+        run: |
+          git config user.name "build-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git fetch origin build-artifacts --depth=1 2>$null
+          if ($LASTEXITCODE -ne 0) { git checkout -B build-artifacts } else { git checkout -B build-artifacts origin/build-artifacts }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/rustcord.exe dist/rustcord.exe
+          git add -f dist/rustcord.exe
+          git commit -m "build: rustcord.exe from run $env:GITHUB_RUN_ID" 2>$null
+          git push -f origin build-artifacts
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
