@@ -1407,7 +1407,9 @@ impl RustCord {
                     let muted = self.store.muted_channels.contains(id);
                     let ch = self.store.channels.get(id);
                     let ex = RowExtras {
-                        private: ch.is_some_and(|c| self.store.is_private(c)),
+                        // Lock icon on anything hidden, not only what a
+                        // @everyone deny overwrite locks (ShowHiddenChannels).
+                        private: ch.is_some_and(|c| self.store.is_private(c) || self.store.is_hidden(c)),
                         can_invite,
                         can_edit: can_manage,
                     };
@@ -1429,6 +1431,10 @@ impl RustCord {
                         invite = Some(*id);
                     } else if out.edit {
                         edit = Some(*id);
+                    } else if out.resp.clicked() && channel_kind::is_voice(*kind) && ch.is_some_and(|c| self.store.is_hidden(c)) {
+                        // A hidden voice channel (ShowHiddenChannels port):
+                        // selecting it shows the lock screen; never connect.
+                        select = Some(*id);
                     } else if out.resp.clicked() && channel_kind::is_voice(*kind) {
                         join_voice = Some(*id);
                     } else if out.resp.clicked() {

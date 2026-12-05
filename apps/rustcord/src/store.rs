@@ -735,6 +735,19 @@ impl Store {
             })
     }
 
+    /// A channel you may not see, so the client shows it locked: Discord sent
+    /// it obfuscated (name blanked, flag 1 << 17), or its permission
+    /// overwrites deny you VIEW_CHANNEL. Ported from Vencord's
+    /// ShowHiddenChannels: the row stays in the list with a lock, the chat
+    /// area shows a lock screen and nothing is fetched or joined.
+    pub fn is_hidden(&self, c: &Channel) -> bool {
+        if c.guild_id.is_none() {
+            return false;
+        }
+        c.flags & Channel::FLAG_OBFUSCATED != 0
+            || self.channel_perms(c).is_some_and(|p| p & permissions::VIEW_CHANNEL == 0)
+    }
+
     pub fn upsert_role(&mut self, v: &Value) {
         let (Some(gid), Ok(role)) = (Id::from_value(&v["guild_id"]), Role::deserialize(&v["role"])) else { return };
         if let Some(g) = self.guilds.get_mut(&gid) {
@@ -982,7 +995,7 @@ impl Store {
             .iter()
             .filter_map(|id| self.channels.get(id))
             // (Discord's list: no server hub, nothing it sent RustCord blanked.)
-            .filter(|c| channel_kind::is_listed(c.kind) && c.flags & Channel::FLAG_OBFUSCATED == 0)
+            .filter(|c| channel_kind::is_listed(c.kind))
             .collect();
         // A channel's row, then the threads of it you're in.
         // (Grouped once: this runs every frame, for every channel.)
@@ -996,7 +1009,16 @@ impl Store {
             list.sort_by_key(|c| std::cmp::Reverse(c.last_message_id.unwrap_or(c.id)));
         }
         let row = |c: &Channel| {
-            let mut out = vec![ChannelRow::Channel { id: c.id, name: Self::channel_label(c), kind: c.kind, parent: c.parent_id }];
+            // A hidden channel: Vencord's ShowHiddenChannels, ported. Discord
+            // sent it with the name blanked (flag 1 << 17), so the row reads
+            // "Hidden channel" instead of the label's "Unnamed" fallback.
+            let obfuscated = c.flags & Channel::FLAG_OBFUSCATED != 0;
+            let name = if obfuscated && c.name.as_deref().map_or(true, str::is_empty) {
+                "Hidden channel".to_string()
+            } else {
+                Self::channel_label(c)
+            };
+            let mut out = vec![ChannelRow::Channel { id: c.id, name, kind: c.kind, parent: c.parent_id }];
             if let Some(list) = threads.get(&c.id) {
                 out.extend(list.iter().enumerate().map(|(i, t)| ChannelRow::Thread {
                     id: t.id,
@@ -1022,13 +1044,13 @@ impl Store {
         let order = |c: &&Channel| (channel_kind::is_voice(c.kind) as u8, c.position, c.id);
         // (`can_view`, with the server-wide part worked out once for all of them.)
         let base = self.base_perms(gid);
-        let can_view = |c: &Channel| base.and_then(|b| self.channel_perms_from(c, b)).is_none_or(|p| p & permissions::VIEW_CHANNEL != 0);
+        let _ = base;
 
         let mut rows = Vec::new();
         let mut top: Vec<&Channel> = chans
             .iter()
             .copied()
-            .filter(|c| c.kind != channel_kind::GUILD_CATEGORY && c.parent_id.is_none() && can_view(c))
+            .filter(|c| c.kind != channel_kind::GUILD_CATEGORY && c.parent_id.is_none())
             .collect();
         top.sort_by_key(order);
         rows.extend(top.into_iter().flat_map(&row));
@@ -1039,7 +1061,7 @@ impl Store {
             let mut children: Vec<&Channel> = chans
                 .iter()
                 .copied()
-                .filter(|c| c.parent_id == Some(cat.id) && can_view(c))
+                .filter(|c| c.parent_id == Some(cat.id))
                 .collect();
             if children.is_empty() {
                 continue;

@@ -727,6 +727,13 @@ impl RustCord {
         };
         let Some(channel) = self.store.channels.get(&ch).cloned() else { return };
         let name = self.store.label(&channel);
+        // A hidden channel (ShowHiddenChannels port): header and everything
+        // after it — search, call buttons, message list, composer — are
+        // replaced by the lock screen, so nothing reaches Discord for it.
+        if self.store.is_hidden(&channel) {
+            self.hidden_lock_screen(ui, &channel);
+            return;
+        }
         self.message_select_input(ch);
 
         let (mut open_pins, mut toggle_members, mut do_search, mut toggle_profile) = (false, false, false, false);
@@ -1364,6 +1371,59 @@ impl RustCord {
 
     /// The start of a DM, as Discord shows it: avatar, name, username, "This is the
     /// beginning…", then mutual servers and Add Friend / Block.
+    /// The lock screen a hidden channel opens to (ShowHiddenChannels port of
+    /// Vencord's HiddenChannelLockScreen): what kind of channel it is, plus
+    /// the metadata Discord still sends with it — slowmode, voice bitrate.
+    fn hidden_lock_screen(&self, ui: &mut Ui, channel: &Channel) {
+        let t = self.theme.clone();
+        let kind = if channel_kind::is_voice(channel.kind) {
+            "voice"
+        } else if channel_kind::is_forum(channel.kind) {
+            "forum"
+        } else if channel.kind == channel_kind::GUILD_ANNOUNCEMENT {
+            "announcement"
+        } else {
+            "text"
+        };
+        let mut meta: Vec<String> = Vec::new();
+        if channel.rate_limit_per_user > 0 {
+            meta.push(format!("Slowmode: {} s", channel.rate_limit_per_user));
+        }
+        if channel_kind::is_voice(channel.kind) {
+            if let Some(bitrate) = channel.bitrate {
+                meta.push(format!("Bitrate: {bitrate} bit/s"));
+            }
+        }
+        ui.centered_and_justified(|ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(48.0);
+                ui.painter().text(
+                    ui.cursor().center(),
+                    egui::Align2::CENTER_CENTER,
+                    super::locked_icon(super::channel_icon(channel.kind)),
+                    egui::FontId::proportional(64.0),
+                    t.text_muted,
+                );
+                ui.add_space(64.0);
+                ui.label(
+                    RichText::new(format!("This is a hidden {kind} channel"))
+                        .size(18.0)
+                        .color(t.text_normal),
+                );
+                if meta.is_empty() {
+                    ui.label(
+                        RichText::new("You can not see the name or messages of this channel.")
+                            .size(14.0)
+                            .color(t.text_muted),
+                    );
+                }
+                for line in &meta {
+                    ui.label(RichText::new(line.clone()).size(14.0).color(t.text_muted));
+                }
+            });
+        });
+    }
+
     fn dm_welcome(&self, ui: &mut Ui, channel: &Channel, name: &str, actions: &mut Vec<UiAction>) {
         let t = &self.theme;
         let user = channel.recipients.first();
