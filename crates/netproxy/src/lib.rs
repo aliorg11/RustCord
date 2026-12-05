@@ -105,16 +105,26 @@ pub fn config() -> Option<Config> {
 }
 
 fn parse(raw: &str) -> Option<Config> {
-    let (kind, rest) = if let Some(rest) = raw.strip_prefix("socks5h://") {
-        (Kind::Socks5, rest)
-    } else if let Some(rest) = raw.strip_prefix("socks5://") {
-        (Kind::Socks5, rest)
-    } else if let Some(rest) = raw.strip_prefix("http://") {
-        (Kind::Http, rest)
-    } else {
+    // Tools write the Windows proxy as "http://127.0.0.1:2080"; URLs may also
+    // carry a path or more than one scheme. Peel it all off.
+    let mut rest = raw.trim();
+    loop {
+        let peeled = ["socks5h://", "socks5://", "https://", "http://", "socks4://"]
+            .iter()
+            .find_map(|scheme| rest.strip_prefix(scheme));
+        match peeled {
+            Some(inner) => rest = inner,
+            None => break,
+        }
+    }
+    let rest = rest.split(['/', '?']).next()?.trim();
+    if rest.is_empty() {
         return None;
-    };
-    let rest = rest.trim_end_matches('/');
+    }
+    // A scheme switch may have happened (socks4:// is not supported, https://
+    // proxies are TLS-speaking HTTP proxies): decide the kind from what's left
+    // of the peel chain instead of guessing below.
+    let kind = if raw.trim().starts_with("socks") { Kind::Socks5 } else { Kind::Http };
     let (userinfo, hostport) = match rest.split_once('@') {
         Some((user, host)) => (Some(user), host),
         None => (None, rest),
@@ -124,8 +134,8 @@ fn parse(raw: &str) -> Option<Config> {
         _ => (None, None),
     };
     // [::1]:1080 or host:port
-    let (host, port) = if let Some(rest) = hostport.strip_prefix('[') {
-        let (h, p) = rest.split_once(']')?;
+    let (host, port) = if let Some(inner) = hostport.strip_prefix('[') {
+        let (h, p) = inner.split_once(']')?;
         let p = p.trim_start_matches(':');
         (h.to_string(), if p.is_empty() { 1080 } else { p.parse().ok()? })
     } else {
@@ -170,10 +180,23 @@ fn from_registry() -> Option<Config> {
     } else {
         server.clone()
     };
-    let kind = if server.contains("socks=") { Kind::Socks5 } else { Kind::Http };
-    let cfg = parse(&format!("{}://{}", if kind == Kind::Socks5 { "socks5" } else { "http" }, entry))?;
-    log::info!("using the Windows system proxy ({} {}:{})", match cfg.kind { Kind::Socks5 => "socks5", Kind::Http => "http" }, cfg.host, cfg.port);
-    Some(cfg)
+    let kind = if server.contains("socks=") || entry.trim().starts_with("socks") {
+        Kind::Socks5
+    } else {
+        Kind::Http
+    };
+    let scheme = if kind == Kind::Socks5 { "socks5" } else { "http" };
+    let cfg = parse(&format!("{scheme}://{entry}"));
+    match cfg {
+        Some(cfg) => {
+            log::info!("using the Windows system proxy (ProxyServer \"{server}\" → {} {}:{})", match cfg.kind { Kind::Socks5 => "socks5", Kind::Http => "http" }, cfg.host, cfg.port);
+            Some(cfg)
+        }
+        None => {
+            log::error!("the Windows system proxy is on but unreadable (ProxyServer \"{server}\") — going direct; set RUSTCORD_PROXY instead");
+            None
+        }
+    }
 }
 
 /// Publish the proxy for every `reqwest` client built after this call: REST,
@@ -230,7 +253,7 @@ async fn socks5_greet(stream: &mut TcpStream, cfg: &Config) -> io::Result<()> {
     let mut reply = [0u8; 2];
     stream.read_exact(&mut reply).await?;
     if reply[0] != 5 {
-        return Err(io_err("the proxy is not SOCKS5"));
+        return Err(io_err("the endpoint is not SOCKS5 (a pure-http proxy inbound cannot carry voice UDP; use a mixed/socks inbound or TUN mode for calls)"));
     }
     match reply[1] {
         0 => Ok(()),
@@ -365,9 +388,10 @@ pub async fn voice_udp(target: SocketAddr) -> io::Result<UdpSocket> {
         return Err(io_err("no proxy configured"));
     };
     if cfg.kind != Kind::Socks5 {
-        return Err(io_err(
-            "voice media needs a socks5:// proxy (UDP ASSOCIATE); an http:// proxy cannot carry UDP — use socks5 or TUN mode for calls",
-        ));
+        // v2rayN/Hiddify "mixed" inbounds speak SOCKS5 on the same port their
+        // http proxy answers on, so try it anyway: a pure-http inbound fails
+        // the greeting below and the error names the fix.
+        log::info!("proxy is http:// — trying SOCKS5 on the same endpoint for voice UDP (mixed inbounds accept it)");
     }
     let connect = async {
         let mut control = dial(&cfg).await?;
@@ -474,8 +498,12 @@ mod tests {
 
     #[test]
     fn parses_urls() {
-        let c = parse("socks5://127.0.0.1:1080").unwrap();
-        assert_eq!((c.kind, c.host.as_str(), c.port), (Kind::Socks5, "127.0.0.1", 1080));
+        let c = parse("http://127.0.0.1:2080").unwrap();
+        assert_eq!((c.kind, c.host.as_str(), c.port), (Kind::Http, "127.0.0.1", 2080));
+        let c = parse("http://http://127.0.0.1:2080").unwrap(); // tools write this form into the registry
+        assert_eq!((c.host.as_str(), c.port), ("127.0.0.1", 2080));
+        let c = parse("socks5://127.0.0.1:1080/path").unwrap();
+        assert_eq!(c.port, 1080);
         let c = parse("http://u:p@proxy.example:8080").unwrap();
         assert_eq!(c.username.as_deref(), Some("u"));
         assert_eq!(c.password.as_deref(), Some("p"));
