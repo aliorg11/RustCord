@@ -22,3 +22,5 @@ tokio = { version = "1", features = ["rt", "macros", "time", "sync", "fs", "io-u
 tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
 # Gateway zlib-stream: READY for a big account is several times smaller.
 flate2 = "1"
+# The proxy tunnel hands the gateway a plain stream: TLS is done here, over it.
+native-tls = "0.2"

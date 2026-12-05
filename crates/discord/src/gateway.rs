@@ -483,7 +483,7 @@ where
         // CONNECT), then TLS + the WS handshake over that stream.
         Some(_) => match netproxy::tcp(&proxy_host, proxy_port).await {
             Ok(stream) => {
-                let connector = match tokio_tungstenite::native_tls::TlsConnector::new() {
+                let connector = match native_tls::TlsConnector::new() {
                     Ok(tls) => tokio_tungstenite::Connector::NativeTls(tls),
                     Err(e) => return SessionEnd::Reconnect(format!("couldn't set up TLS: {e}")),
                 };
