@@ -10,6 +10,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build rustcord
         run: cargo build --release -p rustcord
+      - name: netproxy tests
+        run: cargo test -p netproxy
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:

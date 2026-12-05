@@ -11,7 +11,9 @@ base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 log = "0.4"
 rand = "0.8"
-reqwest = { version = "0.12", features = ["json", "multipart", "stream"] }
+reqwest = { version = "0.12", features = ["json", "multipart", "stream", "socks"] }
+# socks: REST goes through a socks5:// RUSTCORD_PROXY too (remote DNS).
+netproxy = { path = "../netproxy" }
 # Upload bodies read from disk while they are sent.
 bytes = "1.9"
 serde = { version = "1", features = ["derive"] }

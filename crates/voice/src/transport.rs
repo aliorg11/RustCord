@@ -399,6 +399,22 @@ pub(crate) async fn open_socket(
         headers.insert("user-agent", ua);
         headers.insert("origin", HeaderValue::from_static("https://discord.com"));
     }
+    // Through the proxy: TCP via netproxy (SOCKS5 CONNECT / HTTP CONNECT),
+    // then the same rustls handshake and WS config over that stream.
+    if netproxy::config().is_some() {
+        let uri = request.uri();
+        let host = uri.host().unwrap_or_default().to_string();
+        let port = uri.port_u16().unwrap_or(443);
+        let stream = netproxy::tcp(&host, port).await?;
+        return tokio_tungstenite::client_async_tls_with_config(
+            request,
+            stream,
+            Some(websocket_config()),
+            Some(tls.clone()),
+        )
+        .await
+        .map(|(socket, _)| socket);
+    }
     tokio_tungstenite::connect_async_tls_with_config(
         request,
         Some(websocket_config()),
@@ -1265,8 +1281,19 @@ pub(crate) async fn run(
                                 if !data["modes"].as_array().is_some_and(|m| m.iter().any(|m| m.as_str() == Some(MODE))) {
                                     return Err("Required voice transport encryption is unavailable");
                                 }
-                                let socket = UdpSocket::bind(if address.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).await.map_err(|_| "Could not bind voice UDP socket")?;
-                                socket.connect(SocketAddr::new(address, port)).await.map_err(|_| "Could not connect voice UDP socket")?;
+                                let socket = match netproxy::config() {
+                                    // Media UDP through the proxy: a loopback-connected
+                                    // socket over SOCKS5 UDP ASSOCIATE (same send/recv API).
+                                    Some(_) => netproxy::voice_udp(SocketAddr::new(address, port)).await.map_err(|e| {
+                                        log::error!("voice media UDP through the proxy failed: {e}");
+                                        "Voice media could not go through the proxy; rejoin the call (or use a socks5:// proxy with UDP relay)"
+                                    })?,
+                                    None => {
+                                        let socket = UdpSocket::bind(if address.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).await.map_err(|_| "Could not bind voice UDP socket")?;
+                                        socket.connect(SocketAddr::new(address, port)).await.map_err(|_| "Could not connect voice UDP socket")?;
+                                        socket
+                                    }
+                                };
                                 socket.send(&discovery_request(ssrc)).await.map_err(|_| "Voice UDP discovery failed")?;
                                 udp = Some(socket);
                                 discovering = true;

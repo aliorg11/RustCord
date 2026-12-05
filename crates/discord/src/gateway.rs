@@ -471,9 +471,33 @@ where
             request.headers_mut().insert(name, v);
         }
     }
-    let ws = match tokio_tungstenite::connect_async_with_config(request, Some(config), false).await {
-        Ok((ws, _)) => ws,
-        Err(e) => return SessionEnd::Reconnect(format!("couldn't connect: {e}")),
+    let (proxy_host, proxy_port) = {
+        let uri = request.uri();
+        (
+            uri.host().unwrap_or("gateway.discord.gg").to_string(),
+            uri.port_u16().unwrap_or(443),
+        )
+    };
+    let ws = match netproxy::config() {
+        // Through the proxy: open TCP with netproxy (SOCKS5 CONNECT / HTTP
+        // CONNECT), then TLS + the WS handshake over that stream.
+        Some(_) => match netproxy::tcp(&proxy_host, proxy_port).await {
+            Ok(stream) => {
+                let connector = match tokio_tungstenite::native_tls::TlsConnector::new() {
+                    Ok(tls) => tokio_tungstenite::Connector::NativeTls(tls),
+                    Err(e) => return SessionEnd::Reconnect(format!("couldn't set up TLS: {e}")),
+                };
+                match tokio_tungstenite::client_async_tls_with_config(request, stream, Some(config), Some(connector)).await {
+                    Ok((ws, _)) => ws,
+                    Err(e) => return SessionEnd::Reconnect(format!("couldn't connect through the proxy: {e}")),
+                }
+            }
+            Err(e) => return SessionEnd::Reconnect(format!("couldn't reach the proxy: {e}")),
+        },
+        None => match tokio_tungstenite::connect_async_with_config(request, Some(config), false).await {
+            Ok((ws, _)) => ws,
+            Err(e) => return SessionEnd::Reconnect(format!("couldn't connect: {e}")),
+        },
     };
     let (mut tx, mut rx) = ws.split();
     let mut zlib = flate2::Decompress::new(true);

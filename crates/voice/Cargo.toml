@@ -26,6 +26,8 @@ url = "2"
 getrandom = "0.4"
 # RustCord: audio device failures and recoveries go to the app's log (rustcord.log).
 log = "0.4"
+# RustCord: the voice gateway and media UDP go through RUSTCORD_PROXY / the system proxy.
+netproxy = { path = "../netproxy" }
 # Upstream DAVE/MLS trace statements can contain key material: compile all of it out.
 tracing = { version = "0.1", default-features = false, features = ["max_level_off", "release_max_level_off"] }
 davey = { version = "=0.1.4", default-features = false }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/discord", "crates/rencord", "crates/voice", "apps/rustcord", "apps/setup"]
+members = ["crates/discord", "crates/netproxy", "crates/rencord", "crates/voice", "apps/rustcord", "apps/setup"]
 
 [workspace.package]
 version = "0.4.43"

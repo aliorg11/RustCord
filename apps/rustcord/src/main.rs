@@ -66,6 +66,9 @@ fn app_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result<()> {
+    // The proxy (RUSTCORD_PROXY / the system proxy) goes out before any HTTP
+    // client is built, so REST, images, embeds and updates all follow it.
+    netproxy::init();
     // Before anything (the log, the saved accounts) is written there.
     cache::make_folders_private();
     #[cfg(target_os = "linux")]

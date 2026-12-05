@@ -380,18 +380,23 @@ fn discord_headers() -> reqwest::header::HeaderMap {
 
 impl Http {
     pub fn new(token: Option<String>) -> Self {
-        let client = Client::builder()
+        // One proxy for both clients (netproxy found it in RUSTCORD_PROXY, the
+        // environment or the Windows system proxy).
+        let proxy = netproxy::config().and_then(|c| reqwest::Proxy::all(&c.reqwest_url()).ok());
+        let mut builder = Client::builder()
             .user_agent(crate::fingerprint::user_agent())
             .default_headers(discord_headers())
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("failed to build HTTP client");
-        let plain = Client::builder()
+            .timeout(Duration::from_secs(30));
+        let mut plain_builder = Client::builder()
             .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(60))
-            .redirect(https_only_redirects())
-            .build()
-            .expect("failed to build HTTP client");
+            .redirect(https_only_redirects());
+        if let Some(proxy) = proxy {
+            builder = builder.proxy(proxy.clone());
+            plain_builder = plain_builder.proxy(proxy);
+        }
+        let client = builder.build().expect("failed to build HTTP client");
+        let plain = plain_builder.build().expect("failed to build HTTP client");
         Self { client, plain, token: std::sync::Arc::new(std::sync::RwLock::new(token)), spotify: Default::default() }
     }
 

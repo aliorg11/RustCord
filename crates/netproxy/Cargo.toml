@@ -1,0 +1,17 @@
+[package]
+name = "netproxy"
+description = "SOCKS5 / HTTP-CONNECT tunnel support for RustCord: the gateway and voice WebSockets, and voice media UDP, through RUSTCORD_PROXY or the Windows system proxy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.22"
+log = "0.4"
+tokio = { version = "1", features = ["net", "io-util", "macros", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+# Reads the Windows system proxy (Internet Settings) as a fallback, so RustCord
+# follows what Electron clients follow without any extra setup.
+winreg = "0.55"

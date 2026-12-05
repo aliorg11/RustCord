@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 discord = { path = "../../crates/discord" }
+netproxy = { path = "../../crates/netproxy" }
 rencord = { path = "../../crates/rencord" }
 voice = { path = "../../crates/voice" }
 chrono = "0.4"
