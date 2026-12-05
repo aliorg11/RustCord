@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 base64 = "0.22"
 log = "0.4"
-tokio = { version = "1", features = ["net", "io-util", "macros", "time"] }
+tokio = { version = "1", features = ["net", "io-util", "macros", "rt", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 # Reads the Windows system proxy (Internet Settings) as a fallback, so RustCord
