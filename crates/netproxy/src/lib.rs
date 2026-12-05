@@ -415,7 +415,7 @@ pub async fn voice_udp(target: SocketAddr) -> io::Result<UdpSocket> {
         tokio::spawn(relay_loop(control, forwarder, relay, target, voice_addr));
         Ok(voice)
     };
-    tokio::time::timeout(HANDSHAKE_TIMEOUT * 6, connect)
+    tokio::time::timeout(Duration::from_secs(12), connect)
         .await
         .map_err(|_| io_err("voice UDP proxy setup timed out"))?
 }
